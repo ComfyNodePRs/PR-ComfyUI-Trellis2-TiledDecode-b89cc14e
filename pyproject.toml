@@ -1,14 +1,16 @@
 [project]
-name = "comfyui-trellis2-tiled-decode"
-description = "VRAM-bounded spatial tiling for ComfyUI's native TRELLIS.2 shape/texture decoding."
-version = "1.0.0"
-license = {text = "MIT"}
-dependencies = []
+name = "ComfyUI-Trellis2-TiledDecode"
+description = "spatial tiling for ComfyUI's native TRELLIS.2 shape decoding and texture decoding"
+version = "0.0.1"
+license = "MIT"
+dynamic = ["dependencies"]
+readme = "README.md"
+requires-python = ">=3.10"
 
 [project.urls]
-Repository = "https://github.com/Aero/ComfyUI-Trellis2-TiledDecode"
+Repository = "https://github.com/Aero-Ex/ComfyUI-Trellis2-TiledDecode.git"
 
 [tool.comfy]
-PublisherId = "aero"
-DisplayName = "Trellis2 Tiled Decode"
+PublisherId = "aerox"
+DisplayName = "ComfyUI-Trellis2-TiledDecode"
 Icon = ""
