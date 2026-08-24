@@ -1,0 +1,14 @@
+[project]
+name = "comfyui-trellis2-tiled-decode"
+description = "VRAM-bounded spatial tiling for ComfyUI's native TRELLIS.2 shape/texture decoding."
+version = "1.0.0"
+license = {text = "MIT"}
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/Aero/ComfyUI-Trellis2-TiledDecode"
+
+[tool.comfy]
+PublisherId = "aero"
+DisplayName = "Trellis2 Tiled Decode"
+Icon = ""
