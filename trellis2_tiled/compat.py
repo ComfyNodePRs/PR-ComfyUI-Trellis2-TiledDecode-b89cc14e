@@ -6,7 +6,10 @@ Two behaviours are needed by tiled decoding:
    decoding produces guides whose rows are ordered per window, so alignment
    must happen by coordinate key. Voxels without a guide entry predict no
    children. Aligned inputs (monolithic decoding) take a zero-overhead fast
-   path, so behaviour for existing workflows is unchanged.
+   path, so behaviour for existing workflows is unchanged. Both entry points
+   are covered: ``forward`` and ``_subdivision_plan`` (the latter is what the
+   texture decoder's ``SparseResBlockC2S3d`` calls directly, bypassing
+   ``forward``).
 
 2. ``SparseTensor`` shape helpers crash on empty tensors (``max()`` on zero
    rows). A degenerate window can legitimately produce an empty intermediate
@@ -87,6 +90,52 @@ def _aligned_channel2spatial_forward(self, x, subdivision=None):
     return out
 
 
+def _aligned_subdivision_plan(self, x, subdivision=None):
+    DIM = x.coords.shape[-1] - 1
+    F = self.factor ** DIM
+
+    cache = x.get_spatial_cache(f'channel2spatial_{self.factor}')
+    if cache is not None:
+        new_coords, idx, subidx = cache
+        flat_idx = idx * F + subidx
+        return new_coords, flat_idx, True
+
+    if subdivision is None:
+        raise ValueError('Cache not found. Provide subdivision tensor or pair SparseChannel2Spatial with SparseSpatial2Channel.')
+
+    if x.feats.shape[0] == 0:
+        return (
+            torch.empty(0, x.coords.shape[-1], dtype=x.coords.dtype, device=x.coords.device),
+            torch.empty(0, dtype=torch.long, device=x.device),
+            False,
+        )
+
+    sub = subdivision.feats         # [M, F]
+    if sub.shape[0] == 0:
+        sub = torch.zeros((x.feats.shape[0], sub.shape[-1] if sub.dim() > 1 else F),
+                          dtype=torch.bool, device=x.feats.device)
+    elif sub.shape[0] != x.feats.shape[0] or not torch.equal(x.coords, subdivision.coords):
+        bound = int(torch.maximum(x.coords.max(), subdivision.coords.max()).item()) + 1
+        sk = _coord_key(subdivision.coords, bound)
+        order = torch.argsort(sk)
+        sk_sorted = sk[order]
+        xk = _coord_key(x.coords, bound)
+        pos = torch.searchsorted(sk_sorted, xk).clamp(max=max(sk_sorted.numel() - 1, 0))
+        hit = (sk_sorted[pos] == xk) if sk_sorted.numel() else torch.zeros_like(xk, dtype=torch.bool)
+        aligned = torch.zeros((x.feats.shape[0], sub.shape[-1]), dtype=sub.dtype, device=x.feats.device)
+        aligned[hit] = sub[order[pos[hit]]].to(aligned.dtype)
+        sub = aligned
+
+    flat_idx = sub.flatten().nonzero(as_tuple=True)[0]
+    idx = torch.div(flat_idx, F, rounding_mode='floor')
+    subidx = flat_idx.remainder(F)
+    new_coords = x.coords[idx]
+    new_coords[:, 1:] *= self.factor
+    for i in range(DIM):
+        new_coords[:, i+1] += subidx // self.factor ** i % self.factor
+    return new_coords, flat_idx, False
+
+
 def _empty_safe_cal_shape(self, feats, coords):
     if coords.shape[0] == 0:
         return torch.Size([0] + list(feats.shape[1:]))
@@ -117,6 +166,12 @@ def install():
             return _aligned_channel2spatial_forward(self, x, subdivision)
         forward._trellis2_tiled_compat = True
         t2v.SparseChannel2Spatial.forward = forward
+
+    if not getattr(t2v.SparseChannel2Spatial._subdivision_plan, "_trellis2_tiled_compat", False):
+        def _subdivision_plan(self, x, subdivision=None):
+            return _aligned_subdivision_plan(self, x, subdivision)
+        _subdivision_plan._trellis2_tiled_compat = True
+        t2v.SparseChannel2Spatial._subdivision_plan = _subdivision_plan
 
     st = t2v.SparseTensor
     if "coords.shape[0] == 0" not in inspect.getsource(st._SparseTensor__cal_shape):
